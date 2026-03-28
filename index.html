@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ThreadCraft — Compose Beautiful Social Threads</title>
+<meta name="description" content="Write, preview, and export threads for X, Threads, and Bluesky. Beautiful composer with real-time preview, auto-splitting, and image export.">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#000;--surface:#16181c;--surface2:#1d1f23;--border:#2f3336;
+  --text:#e7e9ea;--text2:#71767b;--accent:#1d9bf0;--accent-hover:#1a8cd8;
+  --green:#00ba7c;--red:#f4212e;--orange:#ffad1f;
+  --max-chars:280;
+}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+
+/* Layout */
+.app{display:grid;grid-template-columns:1fr 1fr;min-height:100vh}
+@media(max-width:900px){.app{grid-template-columns:1fr;grid-template-rows:auto 1fr}}
+
+/* Header */
+.header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:.75rem 1.5rem;border-bottom:1px solid var(--border);background:rgba(0,0,0,.8);backdrop-filter:blur(12px);position:sticky;top:0;z-index:100}
+.logo{font-size:1.25rem;font-weight:800;display:flex;align-items:center;gap:.5rem}
+.logo-icon{color:var(--accent);font-size:1.5rem}
+.header-actions{display:flex;gap:.75rem;align-items:center}
+.platform-tabs{display:flex;gap:2px;background:var(--surface);border-radius:8px;padding:2px}
+.platform-tab{padding:.35rem .75rem;border-radius:6px;border:none;background:transparent;color:var(--text2);cursor:pointer;font-size:.8rem;font-weight:600;transition:all .2s}
+.platform-tab.active{background:var(--accent);color:#fff}
+.btn{padding:.5rem 1rem;border-radius:20px;border:none;cursor:pointer;font-size:.85rem;font-weight:700;transition:all .15s}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:hover{background:var(--accent-hover)}
+.btn-outline{background:transparent;color:var(--text);border:1px solid var(--border)}
+.btn-outline:hover{background:var(--surface2)}
+.btn-sm{padding:.35rem .75rem;font-size:.8rem}
+
+/* Composer Panel */
+.composer-panel{border-right:1px solid var(--border);display:flex;flex-direction:column;overflow-y:auto;max-height:calc(100vh - 53px)}
+.composer-header{padding:1rem 1.5rem;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.composer-header h2{font-size:1rem;font-weight:700}
+.thread-count{color:var(--text2);font-size:.85rem}
+
+.tweets-container{flex:1;overflow-y:auto;padding:0}
+
+.tweet-editor{border-bottom:1px solid var(--border);padding:1rem 1.5rem;position:relative;transition:background .2s}
+.tweet-editor:hover{background:var(--surface)}
+.tweet-editor.active{background:rgba(29,155,240,.05);border-left:3px solid var(--accent)}
+.tweet-number{position:absolute;top:1rem;left:.5rem;font-size:.7rem;color:var(--text2);font-weight:700;width:20px;text-align:center}
+.tweet-editor.active .tweet-number{color:var(--accent)}
+.tweet-textarea{width:100%;min-height:80px;background:transparent;border:none;color:var(--text);font-size:1rem;line-height:1.5;resize:none;outline:none;font-family:inherit;padding-left:.25rem}
+.tweet-textarea::placeholder{color:var(--text2)}
+.tweet-footer{display:flex;justify-content:space-between;align-items:center;margin-top:.5rem}
+.tweet-actions{display:flex;gap:.5rem}
+.tweet-action{background:none;border:none;color:var(--text2);cursor:pointer;padding:.25rem;border-radius:4px;font-size:.85rem;display:flex;align-items:center;gap:.25rem;transition:color .2s}
+.tweet-action:hover{color:var(--accent)}
+.tweet-action.delete:hover{color:var(--red)}
+.char-count{font-size:.8rem;font-weight:500;display:flex;align-items:center;gap:.5rem}
+.char-ring{width:24px;height:24px;position:relative}
+.char-ring svg{transform:rotate(-90deg)}
+.char-ring circle{fill:none;stroke-width:2.5}
+.char-ring .bg{stroke:var(--border)}
+.char-ring .fill{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset .3s,stroke .3s}
+.char-ring .fill.warning{stroke:var(--orange)}
+.char-ring .fill.danger{stroke:var(--red)}
+.char-text{color:var(--text2)}
+.char-text.warning{color:var(--orange)}
+.char-text.danger{color:var(--red)}
+
+.add-tweet-btn{display:flex;align-items:center;justify-content:center;gap:.5rem;padding:1rem;color:var(--accent);background:transparent;border:none;border-bottom:1px solid var(--border);cursor:pointer;font-size:.9rem;font-weight:600;width:100%;transition:background .2s}
+.add-tweet-btn:hover{background:rgba(29,155,240,.1)}
+
+.composer-bottom{padding:1rem 1.5rem;border-top:1px solid var(--border);display:flex;gap:.75rem;flex-wrap:wrap}
+
+/* Preview Panel */
+.preview-panel{display:flex;flex-direction:column;overflow-y:auto;max-height:calc(100vh - 53px);background:var(--bg)}
+.preview-header{padding:1rem 1.5rem;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:rgba(0,0,0,.85);backdrop-filter:blur(12px);z-index:10}
+.preview-header h2{font-size:1rem;font-weight:700}
+.preview-actions{display:flex;gap:.5rem}
+
+.preview-feed{padding:0;flex:1}
+
+/* Tweet Preview Card - matching X's style */
+.tweet-preview{padding:1rem 1.5rem;border-bottom:1px solid var(--border);display:flex;gap:.75rem}
+.tweet-avatar{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#a855f7);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;font-size:.9rem}
+.tweet-body{flex:1;min-width:0}
+.tweet-meta{display:flex;align-items:center;gap:.25rem;margin-bottom:.25rem}
+.tweet-name{font-weight:700;font-size:.95rem}
+.tweet-handle{color:var(--text2);font-size:.9rem}
+.tweet-dot{color:var(--text2);font-size:.9rem}
+.tweet-time{color:var(--text2);font-size:.9rem}
+.tweet-content{font-size:.95rem;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.tweet-thread-line{position:relative}
+.tweet-thread-line::before{content:'';position:absolute;left:19px;top:48px;bottom:-16px;width:2px;background:var(--border)}
+.tweet-engagement{display:flex;gap:2rem;margin-top:.75rem;color:var(--text2);font-size:.8rem}
+.tweet-engagement span{display:flex;align-items:center;gap:.35rem;cursor:pointer;transition:color .2s}
+.tweet-engagement span:hover:nth-child(1){color:#f4212e}
+.tweet-engagement span:hover:nth-child(2){color:#00ba7c}
+.tweet-engagement span:hover:nth-child(3){color:#1d9bf0}
+.tweet-engagement span:hover:nth-child(4){color:#1d9bf0}
+.tweet-numbering{color:var(--text2);font-size:.85rem;margin-top:.5rem;font-style:italic}
+
+/* Auto-split modal */
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:200;align-items:center;justify-content:center}
+.modal-overlay.open{display:flex}
+.modal{background:var(--surface);border-radius:16px;padding:1.5rem;max-width:500px;width:90%;max-height:80vh;overflow-y:auto;border:1px solid var(--border)}
+.modal h3{font-size:1.1rem;margin-bottom:.5rem}
+.modal p{color:var(--text2);font-size:.9rem;margin-bottom:1rem}
+.modal textarea{width:100%;min-height:200px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:.75rem;font-size:.95rem;font-family:inherit;resize:vertical;outline:none}
+.modal textarea:focus{border-color:var(--accent)}
+.modal-actions{display:flex;gap:.75rem;justify-content:flex-end;margin-top:1rem}
+
+/* Export canvas (hidden) */
+#export-canvas{display:none}
+
+/* Toast */
+.toast{position:fixed;bottom:2rem;left:50%;transform:translateX(-50%) translateY(100px);background:var(--accent);color:#fff;padding:.75rem 1.5rem;border-radius:10px;font-size:.9rem;font-weight:600;z-index:300;transition:transform .3s ease;pointer-events:none}
+.toast.show{transform:translateX(-50%) translateY(0)}
+
+/* Empty state */
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:3rem;color:var(--text2);text-align:center;gap:.5rem}
+.empty-state .icon{font-size:3rem;margin-bottom:.5rem}
+.empty-state p{max-width:250px;font-size:.9rem}
+
+/* Scrollbar */
+::-webkit-scrollbar{width:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+
+@media(max-width:900px){
+  .composer-panel{border-right:none;border-bottom:1px solid var(--border);max-height:50vh}
+  .preview-panel{max-height:50vh}
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <header class="header">
+    <div class="logo">
+      <span class="logo-icon">🧵</span>
+      ThreadCraft
+    </div>
+    <div class="header-actions">
+      <div class="platform-tabs">
+        <button class="platform-tab active" data-platform="x" data-limit="280">X</button>
+        <button class="platform-tab" data-platform="threads" data-limit="500">Threads</button>
+        <button class="platform-tab" data-platform="bluesky" data-limit="300">Bluesky</button>
+      </div>
+      <button class="btn btn-outline btn-sm" id="auto-split-btn">Auto-Split</button>
+      <button class="btn btn-primary btn-sm" id="copy-all-btn">Copy All</button>
+    </div>
+  </header>
+
+  <section class="composer-panel">
+    <div class="composer-header">
+      <h2>Compose Thread</h2>
+      <span class="thread-count" id="thread-count">1 tweet</span>
+    </div>
+    <div class="tweets-container" id="tweets-container"></div>
+    <button class="add-tweet-btn" id="add-tweet-btn">+ Add Tweet</button>
+    <div class="composer-bottom">
+      <button class="btn btn-outline btn-sm" id="number-toggle">Numbering: Off</button>
+      <button class="btn btn-outline btn-sm" id="clear-all-btn">Clear All</button>
+      <button class="btn btn-primary btn-sm" id="export-btn">Export as Image</button>
+    </div>
+  </section>
+
+  <section class="preview-panel">
+    <div class="preview-header">
+      <h2>Preview</h2>
+      <div class="preview-actions">
+        <button class="btn btn-outline btn-sm" id="edit-profile-btn">Edit Profile</button>
+      </div>
+    </div>
+    <div class="preview-feed" id="preview-feed"></div>
+  </section>
+</div>
+
+<!-- Auto-Split Modal -->
+<div class="modal-overlay" id="split-modal">
+  <div class="modal">
+    <h3>Auto-Split Text</h3>
+    <p>Paste your long-form text and we'll intelligently split it into tweet-sized chunks.</p>
+    <textarea id="split-text" placeholder="Paste your text here..."></textarea>
+    <div class="modal-actions">
+      <button class="btn btn-outline" id="split-cancel">Cancel</button>
+      <button class="btn btn-primary" id="split-confirm">Split into Thread</button>
+    </div>
+  </div>
+</div>
+
+<!-- Profile Edit Modal -->
+<div class="modal-overlay" id="profile-modal">
+  <div class="modal">
+    <h3>Edit Profile</h3>
+    <p>Customize how your thread preview looks.</p>
+    <div style="display:flex;flex-direction:column;gap:.75rem">
+      <div>
+        <label style="font-size:.8rem;color:var(--text2);display:block;margin-bottom:.25rem">Display Name</label>
+        <input type="text" id="profile-name" value="Your Name" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:.5rem .75rem;font-size:.9rem;outline:none" />
+      </div>
+      <div>
+        <label style="font-size:.8rem;color:var(--text2);display:block;margin-bottom:.25rem">Handle</label>
+        <input type="text" id="profile-handle" value="@yourhandle" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:.5rem .75rem;font-size:.9rem;outline:none" />
+      </div>
+      <div>
+        <label style="font-size:.8rem;color:var(--text2);display:block;margin-bottom:.25rem">Avatar Initials</label>
+        <input type="text" id="profile-initials" value="YN" maxlength="2" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:.5rem .75rem;font-size:.9rem;outline:none" />
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" id="profile-cancel">Cancel</button>
+      <button class="btn btn-primary" id="profile-save">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- Hidden export canvas -->
+<canvas id="export-canvas"></canvas>
+
+<script>
+// ===== STATE =====
+const state = {
+  tweets: [{ id: 1, text: '' }],
+  nextId: 2,
+  activeTweetId: 1,
+  charLimit: 280,
+  platform: 'x',
+  numbering: false,
+  profile: {
+    name: 'Your Name',
+    handle: '@yourhandle',
+    initials: 'YN'
+  }
+};
+
+// ===== CORE RENDERING =====
+function render() {
+  renderComposer();
+  renderPreview();
+  updateThreadCount();
+}
+
+function renderComposer() {
+  const container = document.getElementById('tweets-container');
+  container.innerHTML = '';
+
+  state.tweets.forEach((tweet, idx) => {
+    const div = document.createElement('div');
+    div.className = `tweet-editor${tweet.id === state.activeTweetId ? ' active' : ''}`;
+    div.dataset.id = tweet.id;
+
+    const charCount = getDisplayText(tweet.text, idx).length;
+    const remaining = state.charLimit - charCount;
+    const pct = Math.min(charCount / state.charLimit, 1);
+    const circumference = 2 * Math.PI * 9;
+    const offset = circumference - pct * circumference;
+
+    let ringClass = 'fill';
+    let textClass = 'char-text';
+    if (remaining <= 0) { ringClass += ' danger'; textClass += ' danger'; }
+    else if (remaining <= 20) { ringClass += ' warning'; textClass += ' warning'; }
+
+    div.innerHTML = `
+      <span class="tweet-number">${idx + 1}</span>
+      <textarea class="tweet-textarea" data-id="${tweet.id}" placeholder="${idx === 0 ? 'Start your thread...' : 'Continue your thread...'}" rows="3">${escapeHtml(tweet.text)}</textarea>
+      <div class="tweet-footer">
+        <div class="tweet-actions">
+          ${state.tweets.length > 1 ? `<button class="tweet-action delete" data-action="delete" data-id="${tweet.id}" title="Delete">🗑 Delete</button>` : ''}
+          ${idx > 0 ? `<button class="tweet-action" data-action="moveup" data-id="${tweet.id}" title="Move up">↑</button>` : ''}
+          ${idx < state.tweets.length - 1 ? `<button class="tweet-action" data-action="movedown" data-id="${tweet.id}" title="Move down">↓</button>` : ''}
+          <button class="tweet-action" data-action="copy" data-id="${tweet.id}" title="Copy">📋</button>
+          <button class="tweet-action" data-action="insert" data-id="${tweet.id}" title="Insert below">+ Insert</button>
+        </div>
+        <div class="char-count">
+          <span class="${textClass}">${remaining}</span>
+          <div class="char-ring">
+            <svg width="24" height="24" viewBox="0 0 24 24">
+              <circle class="bg" cx="12" cy="12" r="9"/>
+              <circle class="${ringClass}" cx="12" cy="12" r="9" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+    `;
+    container.appendChild(div);
+  });
+
+  // Re-attach event listeners
+  container.querySelectorAll('.tweet-textarea').forEach(ta => {
+    ta.addEventListener('input', handleInput);
+    ta.addEventListener('focus', handleFocus);
+    ta.addEventListener('keydown', handleKeydown);
+  });
+
+  container.querySelectorAll('.tweet-action').forEach(btn => {
+    btn.addEventListener('click', handleTweetAction);
+  });
+}
+
+function renderPreview() {
+  const feed = document.getElementById('preview-feed');
+
+  if (state.tweets.every(t => !t.text.trim())) {
+    feed.innerHTML = `
+      <div class="empty-state">
+        <div class="icon">🧵</div>
+        <h3>Your thread preview</h3>
+        <p>Start typing in the composer to see a real-time preview of your thread.</p>
+      </div>
+    `;
+    return;
+  }
+
+  feed.innerHTML = '';
+  const nonEmpty = state.tweets.filter(t => t.text.trim());
+
+  nonEmpty.forEach((tweet, idx) => {
+    const div = document.createElement('div');
+    const isLast = idx === nonEmpty.length - 1;
+    div.className = `tweet-preview${!isLast ? ' tweet-thread-line' : ''}`;
+
+    const displayText = getDisplayText(tweet.text, state.tweets.indexOf(tweet));
+    const formattedText = formatTweetText(displayText);
+
+    div.innerHTML = `
+      <div class="tweet-avatar">${state.profile.initials}</div>
+      <div class="tweet-body">
+        <div class="tweet-meta">
+          <span class="tweet-name">${escapeHtml(state.profile.name)}</span>
+          <span class="tweet-handle">${escapeHtml(state.profile.handle)}</span>
+          <span class="tweet-dot">·</span>
+          <span class="tweet-time">now</span>
+        </div>
+        <div class="tweet-content">${formattedText}</div>
+        <div class="tweet-engagement">
+          <span>♡ ${randomEngagement()}</span>
+          <span>↻ ${randomEngagement(0.3)}</span>
+          <span>⇧ ${randomEngagement(0.5)}</span>
+          <span>⊕</span>
+        </div>
+      </div>
+    `;
+    feed.appendChild(div);
+  });
+}
+
+// ===== HELPERS =====
+function getDisplayText(text, idx) {
+  if (!state.numbering) return text;
+  const total = state.tweets.length;
+  return total > 1 ? `${text}\n\n${idx + 1}/${total}` : text;
+}
+
+function formatTweetText(text) {
+  // Highlight hashtags, mentions, URLs
+  return escapeHtml(text)
+    .replace(/(#\w+)/g, '<span style="color:var(--accent)">$1</span>')
+    .replace(/(@\w+)/g, '<span style="color:var(--accent)">$1</span>')
+    .replace(/(https?:\/\/[^\s]+)/g, '<span style="color:var(--accent)">$1</span>');
+}
+
+function escapeHtml(s) {
+  const map = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#039;"};
+  return s.replace(/[&<>"']/g, c => map[c]);
+}
+
+function randomEngagement(factor) {
+  factor = factor || 1;
+  return Math.floor(Math.random() * 50 * factor);
+}
+
+function updateThreadCount() {
+  const count = state.tweets.length;
+  const label = state.platform === 'x' ? 'tweet' : 'post';
+  document.getElementById('thread-count').textContent = `${count} ${label}${count !== 1 ? 's' : ''}`;
+}
+
+function showToast(msg) {
+  const toast = document.getElementById('toast');
+  toast.textContent = msg;
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), 2000);
+}
+
+// ===== EVENT HANDLERS =====
+function handleInput(e) {
+  const id = parseInt(e.target.dataset.id);
+  const tweet = state.tweets.find(t => t.id === id);
+  if (tweet) {
+    tweet.text = e.target.value;
+    renderPreview();
+    // Update just the char count for this tweet
+    const editor = e.target.closest('.tweet-editor');
+    const idx = state.tweets.indexOf(tweet);
+    const charCount = getDisplayText(tweet.text, idx).length;
+    const remaining = state.charLimit - charCount;
+    const pct = Math.min(charCount / state.charLimit, 1);
+    const circumference = 2 * Math.PI * 9;
+    const offset = circumference - pct * circumference;
+
+    const fillCircle = editor.querySelector('.fill');
+    const charText = editor.querySelector('.char-text');
+    fillCircle.style.strokeDashoffset = offset;
+    fillCircle.className = 'fill' + (remaining <= 0 ? ' danger' : remaining <= 20 ? ' warning' : '');
+    charText.className = 'char-text' + (remaining <= 0 ? ' danger' : remaining <= 20 ? ' warning' : '');
+    charText.textContent = remaining;
+  }
+}
+
+function handleFocus(e) {
+  const id = parseInt(e.target.dataset.id);
+  state.activeTweetId = id;
+  document.querySelectorAll('.tweet-editor').forEach(el => {
+    el.classList.toggle('active', parseInt(el.dataset.id) === id);
+  });
+}
+
+function handleKeydown(e) {
+  // Enter at end of tweet + Ctrl/Cmd creates new tweet below
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    const id = parseInt(e.target.dataset.id);
+    const idx = state.tweets.findIndex(t => t.id === id);
+    insertTweetAfter(idx);
+  }
+  // Backspace on empty tweet removes it
+  if (e.key === 'Backspace' && e.target.value === '' && state.tweets.length > 1) {
+    e.preventDefault();
+    const id = parseInt(e.target.dataset.id);
+    const idx = state.tweets.findIndex(t => t.id === id);
+    state.tweets = state.tweets.filter(t => t.id !== id);
+    state.activeTweetId = state.tweets[Math.max(0, idx - 1)].id;
+    render();
+    // Focus previous textarea
+    setTimeout(() => {
+      const ta = document.querySelector(`.tweet-textarea[data-id="${state.activeTweetId}"]`);
+      if (ta) ta.focus();
+    }, 10);
+  }
+}
+
+function handleTweetAction(e) {
+  const btn = e.target.closest('.tweet-action');
+  const action = btn.dataset.action;
+  const id = parseInt(btn.dataset.id);
+  const idx = state.tweets.findIndex(t => t.id === id);
+
+  switch (action) {
+    case 'delete':
+      state.tweets.splice(idx, 1);
+      if (state.activeTweetId === id) {
+        state.activeTweetId = state.tweets[Math.max(0, idx - 1)].id;
+      }
+      render();
+      break;
+    case 'moveup':
+      if (idx > 0) {
+        [state.tweets[idx], state.tweets[idx - 1]] = [state.tweets[idx - 1], state.tweets[idx]];
+        render();
+      }
+      break;
+    case 'movedown':
+      if (idx < state.tweets.length - 1) {
+        [state.tweets[idx], state.tweets[idx + 1]] = [state.tweets[idx + 1], state.tweets[idx]];
+        render();
+      }
+      break;
+    case 'copy':
+      const text = getDisplayText(state.tweets[idx].text, idx);
+      navigator.clipboard.writeText(text).then(() => showToast('Tweet copied!'));
+      break;
+    case 'insert':
+      insertTweetAfter(idx);
+      break;
+  }
+}
+
+function insertTweetAfter(idx) {
+  const newTweet = { id: state.nextId++, text: '' };
+  state.tweets.splice(idx + 1, 0, newTweet);
+  state.activeTweetId = newTweet.id;
+  render();
+  setTimeout(() => {
+    const ta = document.querySelector(`.tweet-textarea[data-id="${newTweet.id}"]`);
+    if (ta) ta.focus();
+  }, 10);
+}
+
+// ===== ADD TWEET =====
+document.getElementById('add-tweet-btn').addEventListener('click', () => {
+  const newTweet = { id: state.nextId++, text: '' };
+  state.tweets.push(newTweet);
+  state.activeTweetId = newTweet.id;
+  render();
+  setTimeout(() => {
+    const ta = document.querySelector(`.tweet-textarea[data-id="${newTweet.id}"]`);
+    if (ta) { ta.focus(); ta.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  }, 10);
+});
+
+// ===== PLATFORM TABS =====
+document.querySelectorAll('.platform-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.platform-tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    state.platform = tab.dataset.platform;
+    state.charLimit = parseInt(tab.dataset.limit);
+    render();
+  });
+});
+
+// ===== NUMBERING TOGGLE =====
+document.getElementById('number-toggle').addEventListener('click', () => {
+  state.numbering = !state.numbering;
+  document.getElementById('number-toggle').textContent = `Numbering: ${state.numbering ? 'On' : 'Off'}`;
+  render();
+});
+
+// ===== CLEAR ALL =====
+document.getElementById('clear-all-btn').addEventListener('click', () => {
+  state.tweets = [{ id: state.nextId++, text: '' }];
+  state.activeTweetId = state.tweets[0].id;
+  render();
+  showToast('Thread cleared');
+});
+
+// ===== COPY ALL =====
+document.getElementById('copy-all-btn').addEventListener('click', () => {
+  const text = state.tweets
+    .filter(t => t.text.trim())
+    .map((t, i) => getDisplayText(t.text, i))
+    .join('\n\n---\n\n');
+  navigator.clipboard.writeText(text).then(() => showToast('Full thread copied!'));
+});
+
+// ===== AUTO-SPLIT =====
+document.getElementById('auto-split-btn').addEventListener('click', () => {
+  document.getElementById('split-modal').classList.add('open');
+  document.getElementById('split-text').focus();
+});
+
+document.getElementById('split-cancel').addEventListener('click', () => {
+  document.getElementById('split-modal').classList.remove('open');
+});
+
+document.getElementById('split-confirm').addEventListener('click', () => {
+  const text = document.getElementById('split-text').value.trim();
+  if (!text) return;
+
+  const tweets = smartSplit(text, state.charLimit);
+  state.tweets = tweets.map(t => ({ id: state.nextId++, text: t }));
+  state.activeTweetId = state.tweets[0].id;
+
+  document.getElementById('split-modal').classList.remove('open');
+  document.getElementById('split-text').value = '';
+  render();
+  showToast(`Split into ${tweets.length} tweets`);
+});
+
+function smartSplit(text, limit) {
+  // Split by paragraphs first
+  const paragraphs = text.split(/\n\n+/);
+  const tweets = [];
+  let current = '';
+
+  for (const para of paragraphs) {
+    if (current && (current + '\n\n' + para).length > limit) {
+      tweets.push(current.trim());
+      current = para;
+    } else if (para.length > limit) {
+      if (current.trim()) tweets.push(current.trim());
+      // Split long paragraph by sentences
+      const sentences = para.match(/[^.!?]+[.!?]+\s*/g) || [para];
+      current = '';
+      for (const sentence of sentences) {
+        if (current && (current + sentence).length > limit) {
+          tweets.push(current.trim());
+          current = sentence;
+        } else if (sentence.length > limit) {
+          if (current.trim()) tweets.push(current.trim());
+          // Split long sentence by words
+          const words = sentence.split(/\s+/);
+          current = '';
+          for (const word of words) {
+            if ((current + ' ' + word).trim().length > limit) {
+              tweets.push(current.trim());
+              current = word;
+            } else {
+              current = (current + ' ' + word).trim();
+            }
+          }
+        } else {
+          current = (current + sentence).trim();
+        }
+      }
+    } else {
+      current = current ? current + '\n\n' + para : para;
+    }
+  }
+  if (current.trim()) tweets.push(current.trim());
+
+  return tweets;
+}
+
+// ===== PROFILE EDIT =====
+document.getElementById('edit-profile-btn').addEventListener('click', () => {
+  document.getElementById('profile-name').value = state.profile.name;
+  document.getElementById('profile-handle').value = state.profile.handle;
+  document.getElementById('profile-initials').value = state.profile.initials;
+  document.getElementById('profile-modal').classList.add('open');
+});
+
+document.getElementById('profile-cancel').addEventListener('click', () => {
+  document.getElementById('profile-modal').classList.remove('open');
+});
+
+document.getElementById('profile-save').addEventListener('click', () => {
+  state.profile.name = document.getElementById('profile-name').value || 'Your Name';
+  state.profile.handle = document.getElementById('profile-handle').value || '@handle';
+  state.profile.initials = document.getElementById('profile-initials').value || 'YN';
+  document.getElementById('profile-modal').classList.remove('open');
+  render();
+  showToast('Profile updated');
+});
+
+// Close modals on overlay click
+document.querySelectorAll('.modal-overlay').forEach(overlay => {
+  overlay.addEventListener('click', e => {
+    if (e.target === overlay) overlay.classList.remove('open');
+  });
+});
+
+// ===== EXPORT AS IMAGE =====
+document.getElementById('export-btn').addEventListener('click', () => {
+  const nonEmpty = state.tweets.filter(t => t.text.trim());
+  if (nonEmpty.length === 0) { showToast('Write something first!'); return; }
+
+  const canvas = document.getElementById('export-canvas');
+  const ctx = canvas.getContext('2d');
+  const dpr = 2;
+  const W = 600;
+  const padding = 24;
+  const tweetPad = 16;
+
+  // Measure tweet heights
+  ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const tweetHeights = nonEmpty.map((t, i) => {
+    const text = getDisplayText(t.text, state.tweets.indexOf(t));
+    const lines = wrapText(ctx, text, W - 2 * padding - 60);
+    return tweetPad + 24 + lines.length * 22 + 40 + tweetPad;
+  });
+
+  const totalH = padding + 50 + tweetHeights.reduce((a, b) => a + b, 0) + padding + 30;
+
+  canvas.width = W * dpr;
+  canvas.height = totalH * dpr;
+  ctx.scale(dpr, dpr);
+
+  // Background
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  roundRect(ctx, 0, 0, W, totalH, 16);
+  ctx.fill();
+
+  // Header
+  ctx.fillStyle = '#1d9bf0';
+  ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('🧵 ThreadCraft', padding, padding + 24);
+
+  ctx.fillStyle = '#71767b';
+  ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText(`${nonEmpty.length} ${state.platform === 'x' ? 'tweets' : 'posts'} · ${state.platform.toUpperCase()}`, padding, padding + 42);
+
+  let y = padding + 60;
+
+  nonEmpty.forEach((tweet, idx) => {
+    const text = getDisplayText(tweet.text, state.tweets.indexOf(tweet));
+    const isLast = idx === nonEmpty.length - 1;
+
+    // Thread line
+    if (!isLast) {
+      ctx.strokeStyle = '#2f3336';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(padding + 20, y + 48);
+      ctx.lineTo(padding + 20, y + tweetHeights[idx]);
+      ctx.stroke();
+    }
+
+    // Avatar
+    const grad = ctx.createLinearGradient(padding, y + 4, padding + 40, y + 44);
+    grad.addColorStop(0, '#1d9bf0');
+    grad.addColorStop(1, '#a855f7');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(padding + 20, y + 24, 20, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 14px -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(state.profile.initials, padding + 20, y + 29);
+    ctx.textAlign = 'left';
+
+    // Name / handle
+    ctx.fillStyle = '#e7e9ea';
+    ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.fillText(state.profile.name, padding + 52, y + 20);
+
+    ctx.fillStyle = '#71767b';
+    ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    const nameW = ctx.measureText(state.profile.name).width;
+    ctx.fillText(' ' + state.profile.handle, padding + 52 + nameW, y + 20);
+
+    // Tweet text
+    ctx.fillStyle = '#e7e9ea';
+    ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    const lines = wrapText(ctx, text, W - padding - 52 - padding);
+    lines.forEach((line, li) => {
+      ctx.fillText(line, padding + 52, y + 40 + li * 22);
+    });
+
+    // Separator
+    if (!isLast) {
+      ctx.strokeStyle = '#2f3336';
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(padding, y + tweetHeights[idx] - 1);
+      ctx.lineTo(W - padding, y + tweetHeights[idx] - 1);
+      ctx.stroke();
+    }
+
+    y += tweetHeights[idx];
+  });
+
+  // Watermark
+  ctx.fillStyle = '#71767b';
+  ctx.font = '11px -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Made with ThreadCraft · threadcraft.vercel.app', W / 2, totalH - 12);
+
+  // Download
+  const link = document.createElement('a');
+  link.download = `thread-${Date.now()}.png`;
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+  showToast('Thread exported as image!');
+});
+
+function wrapText(ctx, text, maxWidth) {
+  const allLines = [];
+  const paragraphs = text.split('\n');
+  for (const para of paragraphs) {
+    if (!para.trim()) { allLines.push(''); continue; }
+    const words = para.split(/\s+/);
+    let line = '';
+    for (const word of words) {
+      const test = line ? line + ' ' + word : word;
+      if (ctx.measureText(test).width > maxWidth && line) {
+        allLines.push(line);
+        line = word;
+      } else {
+        line = test;
+      }
+    }
+    if (line) allLines.push(line);
+  }
+  return allLines;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+// ===== INIT =====
+render();
+</script>
+</body>
+</html>
